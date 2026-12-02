@@ -1569,6 +1569,7 @@ shiny::observeEvent(input$MapPark, {
           lat     = ShapeOver$lat + .001,
           lng     = ShapeOver$lng,
           layerId = "MouseOverPopup",
+          options = leaflet::popupOptions(className = "hover-popup", closeButton = FALSE),
           popup   = base::paste0(
             shiny::h5(NPSForVeg::getNames(VEGDATA[[selectedPlot$Unit_Code]], "long")),
             retiredPlotNote(selectedPlot$Plot_Name),
@@ -1590,6 +1591,7 @@ shiny::observeEvent(input$MapPark, {
                        lat     = ShapeOver$lat + .001,
                        lng     = ShapeOver$lng,
                        layerId = "MouseOverPopup",
+                       options = leaflet::popupOptions(className = "hover-popup", closeButton = FALSE),
                        popup   = base::paste0(
                          shiny::h5(NPSForVeg::getNames(VEGDATA[[selectedPlot$Unit_Code]], "long")),
                          retiredPlotNote(selectedPlot$Plot_Name),
@@ -3938,13 +3940,14 @@ shiny::observeEvent(input$MapPark, {
     # cycles_use <- all_cycles[all_cycles >= input$tsCycles[1] & all_cycles <= input$tsCycles[2]]
     # cycles_use <- base::sort(base::unique(NPSForVeg::getEvents(
     #   object = if (input$tsPark == "All") VEGDATA else VEGDATA[[input$tsPark]], plot.type = "all")$Event_Year))
-    cycles_use <- TS_YEARS[1]:base::max(NPSForVeg::getEvents(
-      object = if (input$tsPark == "All") VEGDATA else VEGDATA[[input$tsPark]], plot.type = "all")$Event_Year)
+    cycles_use <- TS_YEARS[1]:TS_YEARS[2]
     
     # park_cycles <- if (input$tsPark != "All") {
     #   base::tryCatch(NPSForVeg::getCycles(VEGDATA[[input$tsPark]]), error = function(e) NULL)
     # } else { NULL }
     park_cycles <- NULL
+    
+    ts_event_years <- NPSForVeg::getEvents(object = if (input$tsPark == "All") VEGDATA else VEGDATA[[input$tsPark]], plot.type = "all")$Event_Year
     
     results <- base::lapply(cycles_use, function(cyc) {
       # yr_start <- DATACYCLES$YearStart[DATACYCLES$Cycle == cyc]
@@ -4014,6 +4017,16 @@ shiny::observeEvent(input$MapPark, {
         stringsAsFactors = FALSE)
       
       # return a placeholder row so the cycle still appears in the plot
+      # true zero = plot was monitored in this window + no plants recorded.
+      if (base::is.null(df) || base::nrow(df) == 0) {
+        n_plants <- base::tryCatch(
+          base::sum(base::vapply(
+            if (input$tsPark == "All") VEGDATA else base::list(VEGDATA[[input$tsPark]]),
+            function(x) base::NROW(NPSForVeg::getPlants(x, group = input$tsGroup, years = yrs, common = FALSE)),
+            numeric(1))),
+          error = function(e) NA_real_)
+        true_zero <- base::any(ts_event_years %in% yrs) && !base::is.na(n_plants) && n_plants == 0}
+      
       if (base::is.null(df) || base::nrow(df) == 0) {
         base::return(base::cbind(base::data.frame(
           Latin_Name  = NA_character_,
@@ -4022,7 +4035,7 @@ shiny::observeEvent(input$MapPark, {
           Upper.95 = NA_real_,
           Cycle = cyc,
           CycleLabel = cycle_label,
-          DropReason = if (all_definitional) "cycle_mismatch" else "no_data",
+          DropReason = if (true_zero) "zero" else if (all_definitional) "cycle_mismatch" else "no_data",
           stringsAsFactors = FALSE), excl_cols))}
       
       df$Cycle <- cyc
@@ -4034,7 +4047,7 @@ shiny::observeEvent(input$MapPark, {
     results <- dplyr::bind_rows(results)
     
     shiny::validate(shiny::need(
-      base::any(!base::is.na(results$Latin_Name)),
+      base::any(!base::is.na(results$Latin_Name)) || base::any(results$DropReason %in% "zero"),
       base::paste0("No ", base::switch(input$tsGroup,
                                        trees = "tree", saplings = "sapling", seedlings = "tree seedling",
                                        shrubs = "shrub", shseedlings = "shrub seedling",
@@ -4062,6 +4075,17 @@ shiny::observeEvent(input$MapPark, {
       common_lookup[!base::is.na(results$Latin_Name)] <- looked_up}
     
     results$Common_Name <- common_lookup
+    
+    # visited but nothing recorded
+    zero_cycles <- results %>% dplyr::filter(DropReason %in% "zero") %>% dplyr::distinct(Cycle, CycleLabel)
+    if (base::nrow(zero_cycles) > 0) {
+      zero_species <- results %>% dplyr::filter(!base::is.na(Latin_Name)) %>% dplyr::distinct(Latin_Name, Common_Name)
+      if (base::nrow(zero_species) == 0) {
+        zero_species <- base::data.frame(Latin_Name = "All species", Common_Name = "All species", stringsAsFactors = FALSE)}
+      zero_rows <- tidyr::crossing(zero_species, zero_cycles) %>%
+        dplyr::mutate(Mean = 0, Lower.95 = NA_real_, Upper.95 = NA_real_, DropReason = NA_character_,
+                      ExcludedDefinition = "", ExcludedNoData = "", ExcludedRowMismatch = "", ExcludedOtherError = "")
+      results <- dplyr::bind_rows(results, zero_rows)}
     
     results
   }) %>% shiny::bindCache(input$tsPark, input$tsGroup, input$tsValues)
@@ -4511,8 +4535,7 @@ shiny::observeEvent(input$MapPark, {
     
     sampled_yrs <- NPSForVeg::getEvents(
       object = if (input$tsPark == "All") VEGDATA else VEGDATA[[input$tsPark]], plot.type = "all")$Event_Year
-    unsampled <- base::setdiff(TS_YEARS[1]:base::max(sampled_yrs), sampled_yrs)
-    
+    unsampled <- base::setdiff(TS_YEARS[1]:TS_YEARS[2], sampled_yrs)    
     if (base::length(unsampled) == 0) unsampled <- NULL
     
     if (base::is.null(partial_other) && base::is.null(unsampled)) base::return(NULL)
@@ -4529,7 +4552,8 @@ shiny::observeEvent(input$MapPark, {
     parts <- base::c()
     
     if (!base::is.null(unsampled)) {
-      parts <- base::c(parts, base::paste0("No monitoring was conducted at ", park_label, " during: ", base::paste(unsampled, collapse = "; "), "."))}
+      parts <- base::c(parts, base::paste0("No plots were visited at this park in the calendar years: ", base::paste(unsampled, collapse = "; "),
+                                           ". Values for those years are 4-year averages of the surrounding visits."))}
     
     if (!base::is.null(partial_other)) {
       parts <- base::c(parts, build_partial_line(partial_other, "Some parks could not be processed due to an unexpected data error and were excluded from the following years"))}
@@ -4554,8 +4578,7 @@ shiny::observeEvent(input$MapPark, {
     
     if (base::length(single_plot_cycles) == 0) base::return(NULL)
     
-    base::paste0("Warning: Only one monitoring plot was sampled at ", NPSForVeg::getNames(VEGDATA[[input$tsPark]], "long"), " during: ",
-                 base::paste(single_plot_cycles, collapse = "; "), ". Confidence intervals cannot be estimated for these years.")})
+    base::paste0("Warning: The 4-year windows ending in ", base::paste(single_plot_cycles, collapse = "; "), " contain data from only one monitoring plot at this park. Confidence intervals cannot be estimated for these years.")})
   
   tsSinglePlotWarningDismissed <- shiny::reactiveVal(FALSE)
   shiny::observeEvent(
@@ -4651,7 +4674,8 @@ shiny::observeEvent(input$MapPark, {
         htmltools::tags$strong(style = "font-size: 20px;", park_label), " \u2014 ", base::trimws(intro)),
       htmltools::tags$ul(style = "font-size: 15px; margin: 6px 0 6px 16px; padding: 0;", bullet_tags),
       htmltools::tags$p(style = "font-size: 15px;",
-        htmltools::tags$em("Overall means averaged across all cycles shown; trend compares first to last displayed cycle.")))})
+        htmltools::tags$em("Overall means are the average of the yearly 4-year moving averages across all years with data. 
+                           Trend compares each species' first to last year with data.")))})
   
   output$tsReport <- shiny::renderUI({
     txt <- base::tryCatch(tsReportText(), error = function(e) NULL)

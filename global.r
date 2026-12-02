@@ -103,6 +103,12 @@ base::names(COLORNAMES)<-GRAPHCOLORS$DisplayColor
 BLUEOR<-grDevices::colorRampPalette(base::c("cyan","magenta4","orangered3")) # colors for circles
 AQUAYEL<-grDevices::colorRampPalette(base::c("aquamarine4","green","yellow","goldenrod4")) #colors for polygons
 
+IV_COLORS <- base::list(
+  base = if ("green4" %in% COLORNAMES) "green4" else COLORNAMES[[1]],
+  density = if ("green4" %in% COLORNAMES) "green4" else COLORNAMES[[1]],
+  size = if ("chartreuse" %in% COLORNAMES) "chartreuse" else COLORNAMES[[1]],
+  distribution = if ("yellow" %in% COLORNAMES) "yellow" else COLORNAMES[[1]])
+
 #### Legend for Map ####
 MAPLEGEND <- base::list(
   count = base::list(

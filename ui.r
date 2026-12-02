@@ -356,10 +356,10 @@ shiny::navbarPage(
         padding-left: 10px !important;}
       .collapsible-main-panel.main-full-width {width: calc(100% - 24px) !important;}
       @media (min-width: 1025px) {
-        .sidebar-col-outer {min-height: calc(100vh - 80px);}
-        .sidebar-col-outer .sidebar-toggle-tab {
-          top: calc((100vh - 80px - 72px) / 2) !important;
-          transform: none !important;}}
+      .sidebar-col-outer {min-height: calc(100vh - 80px);}
+      .sidebar-col-outer .sidebar-toggle-tab {
+        top: calc((100vh - 80px - 72px) / 2) !important;
+        transform: none !important;}}
           
     /* summary report (dens, ts, iv) */
     
@@ -416,6 +416,8 @@ shiny::navbarPage(
         overflow: hidden !important;}
       #MapControlPanel.panel.panel-default {
         border-radius: 4px !important;}
+      
+      .hover-popup, .hover-popup * {pointer-events: none !important;}
  
     /* control panel side bar */
     
@@ -1243,11 +1245,16 @@ $(document).on('shiny:connected', function() {
     var $toggleTab = $('#toggle_' + panelId);
     var $chevron = $toggleTab.find('span');
     var isMobile = $(window).width() <= 1024;
-    if (!isMobile && !$wrap.hasClass('collapsed')) lockToggleTabPosition($sidebarOuter, $toggleTab);
-
+    var lockedH = 0;
+    if (!isMobile && !$wrap.hasClass('collapsed')) {
+      $sidebarOuter.css('min-height', '');
+      lockToggleTabPosition($sidebarOuter, $toggleTab);
+      lockedH = $sidebarOuter.outerHeight();} 
+      
     if ($wrap.hasClass('collapsed')) {
       $wrap.removeClass('collapsed');
       $sidebarOuter.removeClass('collapsed');
+      $sidebarOuter.css('min-height', '');
       if (!isMobile) $main.removeClass('main-full-width');
       $chevron.text('\u00ab');
       $toggleTab.attr('title', 'Close data control panel');
@@ -1264,6 +1271,7 @@ $(document).on('shiny:connected', function() {
       $chevron.text('\u00bb');
       $toggleTab.attr('title', 'Open data control panel');
       if (!isMobile) {
+        $sidebarOuter.css('min-height', lockedH + 'px');
         $sidebarOuter.addClass('collapsed');
         setTimeout(function() { $main.addClass('main-full-width'); }, 500);
       } else {
@@ -1350,6 +1358,14 @@ Shiny.addCustomMessageHandler('toggleSliderDisable', function(msg) {
       inst.update({ disable: msg.disable });
     }
   });
+});
+")),
+
+htmltools::tags$script(htmltools::HTML("
+$(document).on('shiny:bound', function(ev) {
+  if (ev.target.id !== 'tsYears') return;
+  var inst = $(ev.target).data('ionRangeSlider');
+  if (inst) inst.update({ min_interval: 1 });
 });
 ")),
 
