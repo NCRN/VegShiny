@@ -356,10 +356,7 @@ shiny::navbarPage(
         padding-left: 10px !important;}
       .collapsible-main-panel.main-full-width {width: calc(100% - 24px) !important;}
       @media (min-width: 1025px) {
-      .sidebar-col-outer {min-height: calc(100vh - 80px);}
-      .sidebar-col-outer .sidebar-toggle-tab {
-        top: calc((100vh - 80px - 72px) / 2) !important;
-        transform: none !important;}}
+      .sidebar-col-outer {min-height: calc(100vh - 80px);}}
           
     /* summary report (dens, ts, iv) */
     
@@ -1216,11 +1213,28 @@ $(document).on('click', function(e) {
                        
 htmltools::tags$script(htmltools::HTML("
 function lockToggleTabPosition($sidebarOuter, $toggleTab) {
-  if ($sidebarOuter.hasClass('collapsed')) return; // only measure while sidebar is open
-  var outerH = $sidebarOuter.outerHeight();
+  if ($(window).width() <= 1024) {
+    $toggleTab.css({ top: '', left: '', right: '', transform: '' });
+    return;
+  }
+  var $wrap = $sidebarOuter.find('.sidebar-slide-wrap');
+  if ($wrap.hasClass('collapsed')) {
+    $toggleTab.css({ left: '', right: '' });
+    return;
+  }
+  var $wells = $wrap.find('.well:visible');
   var tabH = $toggleTab.outerHeight();
-  if (!outerH || !tabH) return;
-  $toggleTab.css({ top: ((outerH - tabH) / 2) + 'px', transform: 'none' });
+  if (!$wells.length || !tabH) return;
+  var first = $wells[0], last = $wells[$wells.length - 1];
+  var top = $wrap[0].offsetTop + first.offsetTop;
+  var bottom = $wrap[0].offsetTop + last.offsetTop + last.offsetHeight;
+  var padL = parseFloat($sidebarOuter.css('padding-left')) || 0;
+  $toggleTab.css({
+    top: ((top + bottom - tabH) / 2) + 'px',
+    left: (padL + first.offsetLeft + first.offsetWidth - 1) + 'px',
+    right: 'auto',
+    transform: 'none'
+  });
 }
 
 $(document).on('shiny:connected', function() {
@@ -1228,8 +1242,11 @@ $(document).on('shiny:connected', function() {
     var sidebarOuterId = (panelId === 'sp') ? 'SpeciesControls' : (panelId + 'Sidebar');
     var $sidebarOuter = $('#' + sidebarOuterId);
     var $toggleTab = $('#toggle_' + panelId);
-    if ($sidebarOuter.length && $toggleTab.length) {
-      lockToggleTabPosition($sidebarOuter, $toggleTab);
+    var wrap = document.getElementById(panelId + 'SlideWrap');
+    if ($sidebarOuter.length && $toggleTab.length && wrap && window.ResizeObserver) {
+      new ResizeObserver(function() {
+        lockToggleTabPosition($sidebarOuter, $toggleTab);
+      }).observe(wrap);
     }
   });
 });
@@ -1245,16 +1262,11 @@ $(document).on('shiny:connected', function() {
     var $toggleTab = $('#toggle_' + panelId);
     var $chevron = $toggleTab.find('span');
     var isMobile = $(window).width() <= 1024;
-    var lockedH = 0;
-    if (!isMobile && !$wrap.hasClass('collapsed')) {
-      $sidebarOuter.css('min-height', '');
-      lockToggleTabPosition($sidebarOuter, $toggleTab);
-      lockedH = $sidebarOuter.outerHeight();} 
-      
+    if (!isMobile && !$wrap.hasClass('collapsed')) lockToggleTabPosition($sidebarOuter, $toggleTab);
+
     if ($wrap.hasClass('collapsed')) {
       $wrap.removeClass('collapsed');
       $sidebarOuter.removeClass('collapsed');
-      $sidebarOuter.css('min-height', '');
       if (!isMobile) $main.removeClass('main-full-width');
       $chevron.text('\u00ab');
       $toggleTab.attr('title', 'Close data control panel');
@@ -1268,10 +1280,10 @@ $(document).on('shiny:connected', function() {
       }
     } else {
       $wrap.addClass('collapsed');
+      lockToggleTabPosition($sidebarOuter, $toggleTab);
       $chevron.text('\u00bb');
       $toggleTab.attr('title', 'Open data control panel');
       if (!isMobile) {
-        $sidebarOuter.css('min-height', lockedH + 'px');
         $sidebarOuter.addClass('collapsed');
         setTimeout(function() { $main.addClass('main-full-width'); }, 500);
       } else {
